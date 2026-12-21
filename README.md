@@ -20,8 +20,8 @@ Este servicio de monitoreo es una pieza clave en nuestra arquitectura de microse
 
    ```env
    API_URL=http://127.0.0.1:8080
-   DB_KEY=22d89667b85011d157292c03580db4c2
-   MONITOR_PASS=234sdfds1
+   DB_KEY=la_misma_clave_secreta_bd_del_servidor
+   MONITOR_PASS=contraseña_monitor
    MONITOR_USER=monitor@localhost.com
    ```
 
