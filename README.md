@@ -1,82 +1,79 @@
-# Guía de Instalación para el Servicio de Monitoreo
+# UiPath Monitor · Monitor service
 
-## Antes de Empezar
+[![CI](https://github.com/oxakromax/Monitor_UipathMonitor/actions/workflows/ci.yml/badge.svg)](https://github.com/oxakromax/Monitor_UipathMonitor/actions/workflows/ci.yml)
 
-Antes de ponernos manos a la obra, asegúrate de tener listo y corriendo el servidor API REST del proyecto. Si aún no lo has hecho, puedes seguir la guía en el [repositorio correspondiente](https://github.com/oxakromax/Backend_UipathMonitor).
+Background service of **UiPath Monitor**, my degree project (Universidad Finis Terrae, 2023). It polls the
+UiPath Orchestrator of every registered organization and opens a ticket in the central API whenever a robot
+needs attention.
 
-Este servicio de monitoreo es una pieza clave en nuestra arquitectura de microservicios, interactuando directamente con la API central y la API de UiPath. Aquí vamos a configurarlo para que todo funcione como un reloj.
+> **Status:** finished degree project, kept as a reference. It is not maintained or deployed.
 
-## Clonando el Repositorio
+## How it fits
 
-1. Abre tu terminal y ejecuta los siguientes comandos para clonar el repositorio y moverte a la carpeta del proyecto:
-   ```bash
-   git clone https://github.com/oxakromax/Monitor_UipathMonitor.git
-   cd Monitor_UipathMonitor
-   ```
+| Repository | Role |
+|---|---|
+| [Backend_UipathMonitor](https://github.com/oxakromax/Backend_UipathMonitor) | REST API, data model and email; architecture diagram in its README |
+| **Monitor_UipathMonitor** (this repo) | Polls Orchestrator and reports incidents |
+| [Frontend_UipathMonitor](https://github.com/oxakromax/Frontend_UipathMonitor) | App for administrators, process owners and clients |
 
-## Configurando las Variables de Entorno
+## What it detects
 
-2. Crea un archivo `.env` en la carpeta principal del proyecto. Este archivo debe contener las siguientes variables de entorno:
+For each monitored process it reports an incident when:
 
-   ```env
-   API_URL=http://127.0.0.1:8080
-   DB_KEY=la_misma_clave_secreta_bd_del_servidor
-   MONITOR_PASS=contraseña_monitor
-   MONITOR_USER=monitor@localhost.com
-   ```
+- a job ends as **Faulted** or **Error**;
+- a job's logs exceed the process's tolerance for **warning**, **error** or **fatal** entries;
+- a job is still **Running** but has logged nothing for longer than the process's limit (a stuck robot).
 
-   **Importante**: Asegúrate de usar la misma `DB_KEY`, además las credenciales `MONITOR_*` que configuraste en el servidor y de apuntar correctamente la `API_URL`. 
+## How it works
 
-## Instalación y Ejecución
+1. Logs in to the API with the monitor account and refreshes its token in the background.
+2. Every minute, asks the API to resync each organization's folders and processes with Orchestrator.
+3. Every 30 seconds, fetches the organizations from the API and checks their folders and jobs concurrently
+   (one goroutine per organization and folder).
+4. Decrypts each organization's UiPath app credentials with `DB_KEY` and calls Orchestrator with the OAuth
+   client-credentials flow.
+5. Sends new incidents and job history back to the API, which stores them and emails the people involved.
 
-3. Ahora que ya tenemos todo configurado, es hora de poner en marcha el servicio de monitoreo. Si estás usando Go directamente, puedes hacerlo con los siguientes comandos:
+## Run it locally
 
-   ```bash
-   go mod tidy
-   go run main.go
-   ```
-
-   Si todo está configurado correctamente, deberías ver un mensaje indicando que el servicio de monitoreo está en ejecución.
-
-## Usando Docker
-
-Si prefieres usar Docker, aquí te dejo un ejemplo de `Dockerfile` que puedes usar para contenerizar tu aplicación:
-
-```Dockerfile
-# Usamos la imagen oficial de Go como base
-FROM golang:1.21 as builder
-
-# Establecemos el directorio de trabajo dentro del contenedor
-WORKDIR /app
-
-# Copiamos los archivos del proyecto al contenedor
-COPY . .
-
-# Instalamos las dependencias
-RUN go mod tidy
-
-# Compilamos la aplicación
-RUN go build -o monitor
-
-# Creamos una imagen ligera usando alpine
-FROM alpine:latest
-
-# Copiamos el binario compilado desde la imagen builder
-COPY --from=builder /app/monitor /app/
-
-# Establecemos el comando por defecto para ejecutar la aplicación
-CMD ["/app/monitor"]
-```
-
-Para construir y correr la imagen de Docker, puedes usar los siguientes comandos:
+Requirements: Go 1.21 or newer and a running [Backend_UipathMonitor](https://github.com/oxakromax/Backend_UipathMonitor).
 
 ```bash
-docker build -t monitor_uipathmonitor .
-docker run --env-file .env monitor_uipathmonitor
+git clone https://github.com/oxakromax/Monitor_UipathMonitor.git
+cd Monitor_UipathMonitor
+cp .env.example .env   # then fill in every value
+go run .
 ```
 
-## ¿Y Ahora?
+### Docker
 
-¡Listo! Tu servicio de monitoreo debería estar corriendo y comunicándose con la API central. Recuerda mantener un ojo en los logs para asegurarte de que todo esté funcionando como debe.
+```Dockerfile
+FROM golang:1.21 AS build
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 go build -o /monitor .
 
-¡Buena suerte y a monitorear!
+FROM gcr.io/distroless/static
+COPY --from=build /monitor /monitor
+ENTRYPOINT ["/monitor"]
+```
+
+Pass the variables from `.env.example` with `--env-file .env`.
+
+## Configuration
+
+| Variable | Purpose |
+|---|---|
+| `API_URL` | Base URL of the central API |
+| `DB_KEY` | Same AES key as the API; decrypts the stored UiPath credentials |
+| `MONITOR_USER`, `MONITOR_PASS` | Monitor account defined on the API |
+
+## Known limitations
+
+- Polling intervals are fixed in code.
+- There are no automated tests; CI only builds and vets the code.
+- Log messages and some identifiers are in Spanish, as the project was written for a Chilean university.
+
+## License
+
+[MIT](LICENSE)

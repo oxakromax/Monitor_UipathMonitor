@@ -23,3 +23,11 @@ go.work
 
 *.env
 /.vscode/
+
+# Editor and local settings
+.vscode/
+.env
+# Build output
+monitor
+monitoruipathmonitor
+Monitor_UipathMonitor
